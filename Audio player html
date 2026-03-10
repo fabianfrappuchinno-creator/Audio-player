@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ultimate Pro Sound Player</title>
+<style>
+body{background:#0f0f0f;color:#fff;font-family:Arial;text-align:center;margin:0;padding:20px}
+.player{max-width:380px;margin:auto;background:#1e1e1e;padding:18px;border-radius:16px}
+button{padding:8px 12px;margin:4px;border:none;border-radius:8px;background:#4caf50;color:#fff;cursor:pointer}
+button:hover{background:#43a047}
+input[type=range]{width:100%;margin:6px 0}
+.playlist{max-height:120px;overflow:auto;background:#151515;padding:6px;border-radius:8px;text-align:left;margin-top:10px}
+.track{padding:4px;border-radius:6px;cursor:pointer}
+.active{background:#4caf50}
+label{font-size:12px;opacity:.9;display:block;margin:4px 0}
+canvas{width:100%;background:#111;border-radius:8px;margin-top:10px}
+</style>
+</head>
+<body>
+
+<div class="player">
+<h3>🎧 Ultimate Pro Sound Player</h3>
+
+<!-- Folder Picker -->
+<input type="file" id="folder" webkitdirectory multiple accept="audio/*"><br>
+
+<!-- Audio Element -->
+<audio id="audio" crossorigin="anonymous"></audio>
+
+<!-- Controls -->
+<div>
+<button onclick="prev()">⏮</button>
+<button onclick="startAudio()">▶</button>
+<button onclick="pause()">⏸</button>
+<button onclick="stop()">⏹</button>
+<button onclick="next()">⏭</button>
+</div>
+
+<button onclick="toggleLoop()">🔁 Loop: <span id="loopTxt">Off</span></button>
+
+<label>Progress</label>
+<input type="range" id="progress" min="0" max="100" value="0">
+
+<label>🔊 Volume</label>
+<input type="range" id="volume" min="0" max="1" step="0.01">
+
+<hr>
+
+<label>🎵 Speed</label>
+<input type="range" id="speed" min="0.5" max="2" step="0.05" value="1">
+
+<label>🔊 Sound Booster</label>
+<input type="range" id="gain" min="1" max="3" step="0.1" value="1">
+
+<label>🎚 Bass Boost</label>
+<input type="range" id="bass" min="0" max="30" value="0">
+
+<label>🎛 EQ Low</label>
+<input type="range" id="low" min="-20" max="20" value="0">
+
+<label>🎛 EQ Mid</label>
+<input type="range" id="mid" min="-20" max="20" value="0">
+
+<label>🎛 EQ High</label>
+<input type="range" id="high" min="-20" max="20" value="0">
+
+<br>
+<button onclick="setEffect(false)">Normal</button>
+<button onclick="setEffect(true)">Echo</button>
+
+<!-- Visualizer -->
+<canvas id="viz" height="80"></canvas>
+
+<!-- Playlist -->
+<div class="playlist" id="list"></div>
+</div>
+
+<script>
+const audio=document.getElementById("audio")
+const folderInput=document.getElementById("folder")
+const list=document.getElementById("list")
+const progress=document.getElementById("progress")
+const volumeSlider=document.getElementById("volume")
+const loopTxt=document.getElementById("loopTxt")
+const speedSlider=document.getElementById("speed")
+const canvas=document.getElementById("viz")
+const ctx2d=canvas.getContext("2d")
+
+let tracks=[], index=0, loop=false
+let ctx, srcNode, gainNode, bassNode, lowEQ, midEQ, highEQ, delay, feedback, analyser
+
+/* ===== AUDIO INIT ===== */
+function initAudio(){
+ if(ctx) return
+ ctx=new (window.AudioContext||window.webkitAudioContext)()
+ srcNode=ctx.createMediaElementSource(audio)
+
+ analyser=ctx.createAnalyser()
+ analyser.fftSize=128
+
+ gainNode=ctx.createGain()
+ bassNode=ctx.createBiquadFilter(); bassNode.type="lowshelf"; bassNode.frequency.value=150
+ lowEQ=ctx.createBiquadFilter(); lowEQ.type="lowshelf"; lowEQ.frequency.value=320
+ midEQ=ctx.createBiquadFilter(); midEQ.type="peaking"; midEQ.frequency.value=1000; midEQ.Q.value=1
+ highEQ=ctx.createBiquadFilter(); highEQ.type="highshelf"; highEQ.frequency.value=3200
+
+ delay=ctx.createDelay(); feedback=ctx.createGain()
+
+srcNode.connect(bassNode)
+bassNode.connect(lowEQ)
+lowEQ.connect(midEQ)
+midEQ.connect(highEQ)
+highEQ.connect(gainNode)
+gainNode.connect(analyser)
+analyser.connect(ctx.destination)
+
+delay.connect(feedback)
+feedback.connect(delay)
+delay.connect(gainNode)
+
+drawVisualizer()
+}
+
+/* ===== FOLDER LOAD ===== */
+folderInput.onchange=e=>{
+ tracks=[...e.target.files].filter(f=>f.type.startsWith("audio"))
+ const savedIndex=parseInt(localStorage.getItem("lastIndex"))
+ if(!isNaN(savedIndex) && savedIndex<tracks.length) index=savedIndex
+ else index=0
+ renderPlaylist()
+ load(index)
+}
+
+/* ===== PLAYLIST ===== */
+function renderPlaylist(){
+ list.innerHTML=""
+ tracks.forEach((t,i)=>{
+  const d=document.createElement("div")
+  d.textContent=t.webkitRelativePath||t.name
+  d.className="track"+(i===index?" active":"")
+  d.onclick=()=>{index=i; load(index); startAudio(); renderPlaylist()}
+  list.appendChild(d)
+ })
+}
+
+/* ===== LOAD TRACK ===== */
+function load(i){
+ if(!tracks[i]) return
+ audio.src=URL.createObjectURL(tracks[i])
+ localStorage.setItem("lastIndex",i)
+}
+
+/* ===== CONTROLS ===== */
+function startAudio(){initAudio(); ctx.resume(); audio.play()}
+function pause(){audio.pause()}
+function stop(){audio.pause();audio.currentTime=0}
+function next(){if(!tracks.length)return; index=(index+1)%tracks.length; load(index); startAudio(); renderPlaylist()}
+function prev(){if(!tracks.length)return; index=(index-1+tracks.length)%tracks.length; load(index); startAudio(); renderPlaylist()}
+function toggleLoop(){loop=!loop; audio.loop=loop; loopTxt.textContent=loop?"On":"Off"; localStorage.setItem("loop",loop)}
+function setEffect(echo){delay.delayTime.value=echo?0.25:0; feedback.gain.value=echo?0.35:0}
+
+/* ===== PROGRESS ===== */
+audio.ontimeupdate=()=>{progress.value=(audio.currentTime/audio.duration)*100||0}
+progress.oninput=()=>{audio.currentTime=(progress.value/100)*audio.duration}
+
+/* ===== VOLUME ===== */
+volumeSlider.oninput=e=>{audio.volume=e.target.value; localStorage.setItem("volume",e.target.value)}
+
+/* ===== SPEED ===== */
+speedSlider.oninput=e=>{audio.playbackRate = e.target.value}
+
+/* ===== FX CONTROLS ===== */
+document.getElementById("gain").oninput=e=>gainNode.gain.value=e.target.value
+document.getElementById("bass").oninput=e=>bassNode.gain.value=e.target.value
+document.getElementById("low").oninput=e=>lowEQ.gain.value=e.target.value
+document.getElementById("mid").oninput=e=>midEQ.gain.value=e.target.value
+document.getElementById("high").oninput=e=>highEQ.gain.value=e.target.value
+
+/* ===== AUTO NEXT ===== */
+audio.onended=()=>{if(!loop) next()}
+
+/* ===== VISUALIZER ===== */
+function drawVisualizer(){
+ requestAnimationFrame(drawVisualizer)
+ if(!analyser) return
+ const buffer=new Uint8Array(analyser.frequencyBinCount)
+ analyser.getByteFrequencyData(buffer)
+ ctx2d.clearRect(0,0,canvas.width,canvas.height)
+ const barWidth=canvas.width/buffer.length
+ for(let i=0;i<buffer.length;i++){
+  const h=buffer[i]/255*canvas.height
+  ctx2d.fillStyle=`hsl(${i*3},100%,50%)`
+  ctx2d.fillRect(i*barWidth,canvas.height-h,barWidth-1,h)
+ }
+}
+
+/* ===== RESTORE SETTINGS ===== */
+window.onload=()=>{
+ let v=localStorage.getItem("volume")
+ if(v){audio.volume=v; volumeSlider.value=v}
+ let lp=localStorage.getItem("loop")
+ if(lp==="true"){loop=true; audio.loop=true; loopTxt.textContent="On"}
+}
+</script>
+</body>
+</html>
